@@ -21,8 +21,6 @@ while (false)
 
 inline bool allocateFileBuffer(size_t size)
 {
-    // round UP for the input
-
     RESET_FILEBUFFER();
 
     fileBuffer.memory = (char*)std::malloc(size);
@@ -66,7 +64,10 @@ inline bool openFile(const wchar_t* filePath)
     }
 
     LARGE_INTEGER filesize {};
-    checkFileSize(file,&filesize);
+    if(!checkFileSize(file,&filesize))
+    {
+        return false;
+    }
 
     DWORD bytesRead = 0;
 

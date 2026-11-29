@@ -18,7 +18,6 @@ while(false)
 #include <malloc_handler.hpp>
 #include <file_handler.hpp>
 
-
 int wmain(int argc, const wchar_t* argv[])
 {
     if(argc < 2)
@@ -49,7 +48,7 @@ int wmain(int argc, const wchar_t* argv[])
         }
     }
 
-    const wchar_t* patch {L"1.1.0"};
+    const wchar_t* patch {L"1.1.2"};
 
     LARGE_INTEGER freq;
 	QueryPerformanceFrequency(&freq);
@@ -65,11 +64,7 @@ int wmain(int argc, const wchar_t* argv[])
 
     if(decompress == false)
     {
-        // timer start
-
         QueryPerformanceCounter(&a);
-
-        // main logic
 
         std::wstring outputFileName = fileName;
         outputFileName += L'c';
@@ -80,46 +75,45 @@ int wmain(int argc, const wchar_t* argv[])
             return 1;
         }
 
-        if(!allocateCharMemory(fileBuffer.used))
+        if(!allocateCharMemory(fileBuffer.used * 2))
         {
             OUTPUT_ERROR("Aborting...");
             return 1;
         }
 
-        // the following code is the compressor
-
-        size_t out {0}; // used in every compressor (don't remove)
+        size_t out {0}; 
 
         for(size_t i{0};i<fileBuffer.used;i++)
         {
             size_t count {0};
-            for(size_t u{i+1};u<(i+std::min(fileBuffer.used,size_t(9)));u++)
+            for(size_t u{i+1};u < fileBuffer.used && u < (i+9);u++)
             {
-                if(fileBuffer.memory[i] == fileBuffer.memory[u-1])
+                if(fileBuffer.memory[i] == fileBuffer.memory[u])
                 {
                     count++;
                     continue;
                 }
-
                 break;
             }
 
-            if(count<3)
+            if(count<2)
             {
-                charMemory.memory[out] = fileBuffer.memory[i];
-                out++;
+                if(fileBuffer.memory[i] == '%') {
+                    charMemory.memory[out++] = '%';
+                    charMemory.memory[out++] = '%';
+                } else {
+                    charMemory.memory[out++] = fileBuffer.memory[i];
+                }
                 continue;
             }
 
             charMemory.memory[out] = '%';
-            charMemory.memory[out+1] = '0' + count;
+            charMemory.memory[out+1] = '0' + (count + 1);
             charMemory.memory[out+2] = fileBuffer.memory[i];
 
             out+=3;
-            i+=count-1;
+            i+=count;
         }
-
-        // end of the compressor
 
         charMemory.used = out;
         RESET_FILEBUFFER();
@@ -135,18 +129,14 @@ int wmain(int argc, const wchar_t* argv[])
             return 1;
         }
 
-        int currentReturnChar{0};
+        size_t currentReturnChar{0};
         for(size_t i{0};i<charMemory.used;i++)
         {
-            if(charMemory.memory[i] && charMemory.memory[i] != 0)
-            {
-                returnCharMemory.memory[currentReturnChar] = charMemory.memory[i];
-                currentReturnChar++;
-            }
+            returnCharMemory.memory[currentReturnChar] = charMemory.memory[i];
+            currentReturnChar++;
         }
 
-        returnCharMemory.used = static_cast<size_t>(currentReturnChar);
-
+        returnCharMemory.used = currentReturnChar;
         RESET_CHARMEMORY();
 
         if(!writeToFile(outputFileName.c_str(),returnCharMemory))
@@ -156,10 +146,6 @@ int wmain(int argc, const wchar_t* argv[])
         }
 
         std::free(returnCharMemory.memory);
-
-        // end of main logic
-        // and timer end
-
         QueryPerformanceCounter(&b);
 
         double ticks = static_cast<double>(b.QuadPart - a.QuadPart);
@@ -171,23 +157,11 @@ int wmain(int argc, const wchar_t* argv[])
 
     if(decompress == true)
     {
-        // start timer
-
         QueryPerformanceCounter(&a);
 
-        // main logic
-
-        std::wstring inputFileName = fileName;
-
-        if(!openFile(inputFileName.c_str()))
-        {
-            ABORT_ERROR("Aborting...");
-            return 1;
-        }
-
         CharMemory returnCharMemory{};
-        returnCharMemory.memory = allocateSecondCharMemory(fileBuffer.capacity*2);
-        returnCharMemory.capacity = fileBuffer.used;
+        returnCharMemory.memory = allocateSecondCharMemory(fileBuffer.capacity*3);
+        returnCharMemory.capacity = fileBuffer.capacity*3;
 
         if(!returnCharMemory.memory)
         {
@@ -195,50 +169,48 @@ int wmain(int argc, const wchar_t* argv[])
             return 1;
         }
 
-        // start decompressor
-
         size_t out {0};
 
         for(size_t i{0};i<fileBuffer.used;i++)
         {
             if(fileBuffer.memory[i] == '%')
             {
-                char nextChar = fileBuffer.memory[i+1];
-                int amount = nextChar - '0';
-
-                char repeatedChar = fileBuffer.memory[i+2];
-
-                if(amount<=9 && amount>0)
-                {
-                    for(int u{0};u<amount;u++)
-                    {
-                        returnCharMemory.memory[out] = repeatedChar;
-                        out++;
-                    }
-                    i+=2;
+                if(i + 1 < fileBuffer.used && fileBuffer.memory[i+1] == '%') {
+                    returnCharMemory.memory[out++] = '%';
+                    i++;
                     continue;
                 }
-            }
-            returnCharMemory.memory[out] = fileBuffer.memory[i];
-            out++;
-        }
 
-        // end decompressor
+                if(i + 2 < fileBuffer.used) {
+                    char nextChar = fileBuffer.memory[i+1];
+                    int amount = nextChar - '0';
+                    char repeatedChar = fileBuffer.memory[i+2];
+
+                    if(amount<=9 && amount>0)
+                    {
+                        for(int u{0};u<amount;u++)
+                        {
+                            returnCharMemory.memory[out++] = repeatedChar;
+                        }
+                        i+=2;
+                        continue;
+                    }
+                }
+            }
+            returnCharMemory.memory[out++] = fileBuffer.memory[i];
+        }
 
         returnCharMemory.used = out;
         RESET_FILEBUFFER();
 
-        if(!writeToFile(inputFileName.c_str(),returnCharMemory))
+        if(!writeToFile(fileName,returnCharMemory))
         {
             OUTPUT_ERROR("Aborting...");
             return 1;
         }
 
         std::free(returnCharMemory.memory);
-
         QueryPerformanceCounter(&b);
-
-        // end of main logic
 
         double ticks = static_cast<double>(b.QuadPart - a.QuadPart);
 
